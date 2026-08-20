@@ -1,0 +1,6 @@
+{
+  "app": "node --require ts-node/register bin/proyecto_2_infraestructura.ts",
+  "context": {
+    "ecrRepository": "proyecto-2-capacitacion"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+cdk.out/
+dist/
+.npm-cache/
+*.js
+*.d.ts
+*.js.map
+.DS_Store
+.env
+cdk.context.json
