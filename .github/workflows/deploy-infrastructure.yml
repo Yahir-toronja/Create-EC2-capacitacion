@@ -1,0 +1,91 @@
+name: Deploy AWS infrastructure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-proyecto-2-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy CDK stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install Doppler CLI
+        uses: dopplerhq/cli-action@v4
+
+      - name: Load deployment configuration from Doppler
+        id: doppler
+        shell: bash
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          secrets_json="$(doppler secrets download --no-file --format json)"
+
+          read_doppler_value() {
+            jq -er --arg key "$1" '.[$key]' <<< "$secrets_json"
+          }
+
+          {
+            echo "aws_region=$(read_doppler_value AWS_REGION)"
+            echo "aws_account_id=$(read_doppler_value AWS_ACCOUNT_ID)"
+            echo "aws_deploy_role_arn=$(read_doppler_value AWS_DEPLOY_ROLE_ARN)"
+            echo "ecr_repository=$(read_doppler_value ECR_REPOSITORY)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.2.3
+        with:
+          role-to-assume: ${{ steps.doppler.outputs.aws_deploy_role_arn }}
+          aws-region: ${{ steps.doppler.outputs.aws_region }}
+          allowed-account-ids: ${{ steps.doppler.outputs.aws_account_id }}
+          role-session-name: cdk-${{ github.run_id }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Synthesize CloudFormation template
+        env:
+          ECR_REPOSITORY: ${{ steps.doppler.outputs.ecr_repository }}
+        run: npm run cdk -- synth -c ecrRepository="$ECR_REPOSITORY"
+
+      - name: Deploy infrastructure
+        env:
+          ECR_REPOSITORY: ${{ steps.doppler.outputs.ecr_repository }}
+        run: >-
+          npm run cdk -- deploy Proyecto2InfraestructuraStack
+          -c ecrRepository="$ECR_REPOSITORY"
+          --require-approval never
+          --outputs-file cdk-outputs.json
+
+      - name: Add CDK outputs to workflow summary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## CDK outputs"
+            echo '```json'
+            jq . cdk-outputs.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

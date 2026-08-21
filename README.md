@@ -144,3 +144,43 @@ cdk destroy -c ecrRepository=proyecto-2-capacitacion
 ```
 
 El repositorio ECR existente no se elimina porque sólo fue importado.
+
+## Despliegue con GitHub Actions y Doppler
+
+El workflow `.github/workflows/deploy-infrastructure.yml` ejecuta manualmente
+la compilación, la síntesis y el despliegue del stack. CDK crea la EC2 y los
+demás recursos de infraestructura, pero sólo importa el repositorio ECR que ya
+contiene la imagen; no crea otro repositorio ni ejecuta contenedores.
+
+### Configuración en Doppler
+
+Cree un proyecto/config de Doppler para infraestructura y agregue estas
+variables:
+
+| Variable | Ejemplo | Uso |
+| --- | --- | --- |
+| `AWS_REGION` | `us-east-1` | Región del despliegue. |
+| `AWS_ACCOUNT_ID` | `123456789012` | Valida que OIDC entró a la cuenta correcta. |
+| `AWS_DEPLOY_ROLE_ARN` | `arn:aws:iam::123456789012:role/proyecto-2-cdk-deploy` | Rol asumido por GitHub Actions. |
+| `ECR_REPOSITORY` | `proyecto-2-capacitacion` | Nombre del ECR existente. |
+
+Genere en Doppler un Service Token limitado a ese config. En GitHub, agregue
+únicamente ese token como un Actions secret llamado `DOPPLER_TOKEN`.
+
+### Configuración AWS requerida una sola vez
+
+Antes de ejecutar el workflow:
+
+1. Configure el proveedor OIDC de GitHub en la cuenta AWS.
+2. Cree el IAM Role indicado por `AWS_DEPLOY_ROLE_ARN`, limitando su trust
+   policy a este repositorio y a la rama o environment autorizados.
+3. Otorgue al rol permisos para desplegar este stack mediante CloudFormation y
+   CDK.
+4. Ejecute `cdk bootstrap` una vez en la cuenta y región de destino.
+
+No guarde `AWS_ACCESS_KEY_ID` ni `AWS_SECRET_ACCESS_KEY` en Doppler o GitHub.
+El workflow solicita credenciales temporales mediante OIDC.
+
+Finalmente, abra la pestaña **Actions**, seleccione **Deploy AWS
+infrastructure** y ejecute **Run workflow**. Los tres outputs de CDK aparecerán
+en el resumen de la ejecución.
